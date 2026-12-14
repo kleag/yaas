@@ -155,7 +155,7 @@ class Worker(QThread):
     def _process_video(self, url, work_dir):
         self._status(f"Downloading audio from {url}...")
         self.progress.emit(-1)
-        video = YouTube(url, "WEB", on_progress_callback=self._download_progress)
+        video = YouTube(url, on_progress_callback=self._download_progress)
         config = Config(out_dir=work_dir, timeout=5000, max_retries=3)
         downloaded = download_audio(video, config)
         try:

@@ -172,13 +172,15 @@ def _make_model_downloads_atomic(separator):
     torch.hub, which already does this.)"""
     original = separator.download_file_if_not_exists
 
-    def download_file_if_not_exists(url, output_path):
+    def download_file_if_not_exists(url, output_path, *args, **kwargs):
         if os.path.isfile(output_path):
-            return original(url, output_path)
+            return original(url, output_path, *args, **kwargs)
+
         part_path = output_path + ".part"
         if os.path.exists(part_path):
             os.remove(part_path)
-        original(url, part_path)
+
+        original(url, part_path, *args, **kwargs)
         os.replace(part_path, output_path)
 
     separator.download_file_if_not_exists = download_file_if_not_exists
