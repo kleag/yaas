@@ -8,6 +8,8 @@ import re
 
 from PySide6.QtCore import QObject, Signal, Slot
 
+from .audio import stem_sort_key
+from .separate_worker import PREVIEW_BINS
 from .worker import CANCELLED, DONE, FAILED, Worker, is_local_file
 
 QUEUED = "queued"
@@ -18,6 +20,34 @@ def page_title_to_job_title(title):
     """"(3) Artist - Song - YouTube" -> "Artist - Song"."""
     title = re.sub(r"^\(\d+\)\s*", "", title or "")
     return re.sub(r"\s*-\s*YouTube( Music)?$", "", title).strip()
+
+
+class Take:
+    """What the player shows of a video or file: its original, then its
+    stems. A playlist's job has one per video."""
+
+    def __init__(self, title, path, peaks, duration):
+        self.title = title
+        # The decoded original, None once the job has removed it.
+        self.source_path = path
+        self.source_peaks = peaks
+        self.duration = duration  # in seconds
+        # While separating: name -> PREVIEW_BINS peaks, None where the model
+        # hasn't got to yet.
+        self.previews = {}
+        # Once written: [{"name", "path", "peaks"}].
+        self.stems = []
+
+    def add_preview(self, preview):
+        start = preview["bin"]
+        for name, peaks in zip(preview["stems"], preview["peaks"]):
+            bins = self.previews.setdefault(name, [None] * PREVIEW_BINS)
+            bins[start:start + len(peaks)] = peaks
+
+    def set_stems(self, stems):
+        self.stems = sorted(stems, key=lambda stem: stem_sort_key(stem["name"]))
+        self.source_path = None
+        self.previews = {}
 
 
 class Job:
@@ -35,6 +65,7 @@ class Job:
         self.state = QUEUED
         self.message = ""
         self.outputs = []
+        self.takes = []
 
     @property
     def is_local(self):
@@ -51,6 +82,8 @@ class JobQueue(QObject):
     job_removed = Signal(object)
     # Status messages and progress of the running job.
     status = Signal(str)
+    # The running job's takes changed.
+    view_changed = Signal(object)
     progress = Signal(int)
     # Whether a job is running.
     busy_changed = Signal(bool)
@@ -112,11 +145,23 @@ class JobQueue(QObject):
         # delivered on the UI thread.
         worker.update_status.connect(self.status)
         worker.progress.connect(self.progress)
+        worker.view.connect(self._update_view)
         worker.job_finished.connect(self._job_finished)
         worker.finished.connect(self._worker_finished)
         self._worker = worker
         self.busy_changed.emit(True)
         worker.start()
+
+    @Slot(str, object)
+    def _update_view(self, kind, payload):
+        takes = self.current.takes
+        if kind == "source":
+            takes.append(Take(**payload))
+        elif kind == "preview":
+            takes[-1].add_preview(payload)
+        elif kind == "stems":
+            takes[-1].set_stems(payload)
+        self.view_changed.emit(self.current)
 
     @Slot(str, str)
     def _job_finished(self, state, message):
@@ -133,6 +178,10 @@ class JobQueue(QObject):
         if job.state == RUNNING:  # run() died without reporting
             job.state = FAILED
             job.message = job.message or "The job ended unexpectedly"
+        for take in job.takes:
+            take.source_path = None  # removed with the job's work folder
+            take.previews = {}  # incomplete if the job didn't succeed
+        self.view_changed.emit(job)
         self._worker.deleteLater()
         self._worker = None
         self.current = None

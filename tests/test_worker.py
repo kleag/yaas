@@ -42,7 +42,8 @@ def pipeline(monkeypatch, qapp):
         return flac_path
 
     def run_extraction(flac_path, out_dir, backend, model, status_cb, progress_cb,
-                       model_dir=None, on_start=None):
+                       model_dir=None, on_start=None,
+                       preview_cb=None):
         state["extracted"].append(flac_path)
         if state["on_extract"]:
             state["on_extract"](status_cb, progress_cb)
@@ -50,6 +51,8 @@ def pipeline(monkeypatch, qapp):
         open(stem, "w").close()
         return [stem]
 
+    monkeypatch.setattr(worker_module, "read_peaks", lambda path: [0.5])
+    monkeypatch.setattr(worker_module, "read_duration", lambda path: 1.0)
     monkeypatch.setattr(worker_module, "YouTube", FakeYouTube)
     monkeypatch.setattr(worker_module, "Playlist", FakePlaylist)
     monkeypatch.setattr(worker_module, "download_audio", download_audio)
@@ -164,7 +167,8 @@ def test_gpu_env_extraction_killed_by_cancel(pipeline, monkeypatch, tmp_path):
     holder = {}
 
     def run_extraction(env_dir, flac_path, out_dir, backend, model, status_cb,
-                       progress_cb, model_dir=None, on_start=None):
+                       progress_cb, model_dir=None, on_start=None,
+                       preview_cb=None):
         on_start(proc)
         holder["worker"].cancel()
         assert proc.terminated
@@ -229,3 +233,16 @@ def test_local_file_missing(local_pipeline, tmp_path):
     source = str(tmp_path / "gone.mp3")
     _, (state, message), _ = run_worker(source, tmp_path / "out")
     assert (state, message) == (FAILED, f"File not found: {source}")
+
+
+def test_view_events(local_pipeline, tmp_path):
+    source = tmp_path / "song.mp3"
+    source.write_bytes(b"original")
+    worker = Worker(str(source), str(tmp_path / "out"), "openunmix", None)
+    events = []
+    worker.view.connect(lambda kind, payload: events.append((kind, payload)))
+    worker.run()
+    (first, original), (last, stems) = events
+    assert (first, original["title"], original["duration"]) == ("source", "song", 1.0)
+    assert last == "stems"
+    assert stems == [{"name": "vocals", "path": worker.outputs[0], "peaks": [0.5]}]

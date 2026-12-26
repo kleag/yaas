@@ -18,6 +18,7 @@ Metal (MPS) backend, and the bundled onnxruntime ships CoreML support.
 `audio_separator` picks both up automatically, and `separate_worker` does
 the same for OpenUnmix; see `is_apple_silicon()` / `mps_available()`.
 """
+import json
 import os
 import platform
 import re
@@ -185,10 +186,10 @@ def uninstall(env_dir):
 
 
 def run_extraction(env_dir, flac_path, out_dir, backend, model, status_cb, progress_cb,
-                   model_dir=None, on_start=None):
+                   model_dir=None, on_start=None, preview_cb=None):
     """Runs separate_worker.py as a subprocess inside the GPU env, parsing
-    its stdout protocol (YAAS_STATUS/YAAS_PROGRESS/YAAS_OUTPUT/YAAS_ERROR/
-    YAAS_DONE) into the same status_cb/progress_cb callbacks the in-process
+    its stdout protocol (YAAS_STATUS/YAAS_PROGRESS/YAAS_PREVIEW/YAAS_OUTPUT/
+    YAAS_ERROR/YAAS_DONE) into the same status_cb/progress_cb/preview_cb callbacks the in-process
     path uses. on_start, if given, receives the Popen object, so the caller
     can kill it to cancel the extraction. Returns the written stems' paths."""
     cmd = [env_python(env_dir), _separate_worker_script(),
@@ -210,6 +211,9 @@ def run_extraction(env_dir, flac_path, out_dir, backend, model, status_cb, progr
                 status_cb(line[len("YAAS_STATUS "):])
             elif line.startswith("YAAS_PROGRESS "):
                 progress_cb(int(line[len("YAAS_PROGRESS "):]))
+            elif line.startswith("YAAS_PREVIEW "):
+                if preview_cb is not None:
+                    preview_cb(json.loads(line[len("YAAS_PREVIEW "):]))
             elif line.startswith("YAAS_OUTPUT "):
                 output_files.append(line[len("YAAS_OUTPUT "):])
             elif line.startswith("YAAS_ERROR "):

@@ -5,7 +5,10 @@
 New features:
 
 - **Split Local Files...** splits sound or video files from your computer,
-  without going through YouTube.
+  without going through YouTube. The browser then makes room for the player.
+- Player: shows the wave of the audio being split, gradually replaced by the
+  stems' as they're separated (at the end only with OpenUnmix), and plays
+  the stems in sync, with mute and solo.
 
 ## 1.0.0
 

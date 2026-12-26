@@ -42,6 +42,24 @@ including video files, whose first audio track is used. Mono and surround
 files are converted to stereo first. The original files are left untouched,
 and the stems are named after them, in the same output folder as for videos.
 
+The browser is hidden to leave more room for the player; click **Back to
+YouTube** to show it again.
+
+### The player
+
+The player shows the wave of the audio being split. With BS-Roformer and
+HTDemucs, each stem's wave then replaces it from left to right as the model
+goes through the audio; what remains to be done stays gray. OpenUnmix gives
+all its stems at once, at the end.
+
+Click the play button to listen, and a wave to move there. The original can
+be played during the separation; the stems then take over, all in sync. **M**
+mutes a stem, and **S** (solo) only plays the soloed ones, for example to
+practice an instrument over the rest of the band.
+
+Select a job in the job list to show its stems. For a playlist, choose the
+video above the waves.
+
 ### Queueing jobs
 
 You don't have to wait for a job to finish to prepare the next one: while

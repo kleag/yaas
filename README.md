@@ -57,6 +57,9 @@ installed from PyPI. Then:
 To split sound or video files you already have, click **Split Local Files...**
 and choose them. The original files are left untouched.
 
+The player shows the audio's wave, gradually replaced by the stems' as they
+are separated. Then play the stems together, muting or soloing any of them.
+
 While a job runs, keep browsing and click **Add to Queue** to split more
 videos afterwards. Click **Stop** to stop the running job.
 

@@ -1,6 +1,7 @@
 import functools
 import os
 import shutil
+import sys
 import tempfile
 import threading
 import time
@@ -12,6 +13,7 @@ from yturl2mp3.config import Config
 from yturl2mp3.helpers import (convert_local_to_flac, convert_to_flac, download_audio,
                                is_valid_playlist_url, is_valid_video_url)
 from . import gpu_env, local_extraction
+from .audio import read_duration, read_peaks, stem_name
 from .separate_worker import (HAS_AUDIO_SEPARATOR, audio_separator_unavailable_message,
                               resample_wav)
 
@@ -74,6 +76,12 @@ class Worker(QThread):
     update_status = Signal(str)
     # 0-100, or -1 while a step gives no progress estimate.
     progress = Signal(int)
+    # What the player shows, as (kind, payload), for each video or file:
+    # ("source", {"title", "path", "peaks", "duration"}) once it's decoded; the path is
+    # only valid until the stems are written,
+    # ("preview", separate_worker._preview()'s dict) while it's separated,
+    # ("stems", [{"name", "path", "peaks"}]) once they're written.
+    view = Signal(str, object)
     # (DONE/FAILED/CANCELLED, message), emitted exactly once, at the end.
     job_finished = Signal(str, str)
 
@@ -178,7 +186,7 @@ class Worker(QThread):
         try:
             return self._extract_tracks(flac_path)
         finally:
-            os.remove(flac_path)
+            _remove(flac_path)
 
     def _process_local_file(self, path, work_dir):
         if not os.path.isfile(path):
@@ -204,6 +212,10 @@ class Worker(QThread):
                      + (f" ({self.model_type})" if self.backend_type == "audio_separator" else "")
                      + "...")
         self.progress.emit(-1)
+        self.view.emit("source", {
+            "title": os.path.splitext(os.path.basename(flac_path))[0],
+            "path": flac_path, "peaks": _for_display(read_peaks, flac_path, []),
+            "duration": _for_display(read_duration, flac_path, 0.0)})
         if gpu_env.status(self.gpu_env_dir) == "ready":
             self._status("Using the GPU-accelerated environment...")
             run_extraction = functools.partial(gpu_env.run_extraction, self.gpu_env_dir)
@@ -215,7 +227,7 @@ class Worker(QThread):
             outputs = run_extraction(
                 flac_path, self.out, self.backend_type, self.model_type,
                 self._status, self._progress, model_dir=self.models_dir,
-                on_start=self._set_proc)
+                on_start=self._set_proc, preview_cb=self._preview)
         except RuntimeError:
             # Killed by cancel(): report that, not the exit code.
             self._check_cancelled()
@@ -225,6 +237,9 @@ class Worker(QThread):
         self._check_cancelled()
         if self.sample_rate:
             self._resample(outputs)
+        self.view.emit("stems", [
+            {"name": stem_name(path), "path": path, "peaks": _for_display(read_peaks, path, [])}
+            for path in outputs])
         return outputs
 
     def _resample(self, outputs):
@@ -255,6 +270,10 @@ class Worker(QThread):
         self._check_cancelled()
         self.progress.emit(value)
 
+    def _preview(self, preview):
+        self._check_cancelled()
+        self.view.emit("preview", preview)
+
 
 def _kill(proc):
     """Kills a subprocess.Popen or multiprocessing.Process, which may have
@@ -263,6 +282,25 @@ def _kill(proc):
         proc.kill()
     except (OSError, ValueError):
         pass
+
+
+def _remove(path):
+    """Removes an intermediate file. The player may be playing it, which
+    prevents that on Windows: clean_work_root() then does it later."""
+    try:
+        os.remove(path)
+    except OSError:
+        pass
+
+
+def _for_display(read, path, default):
+    """read(path), or default: failing to show a wave isn't a reason to
+    fail the job."""
+    try:
+        return read(path)
+    except Exception as ex:
+        print(f"No wave for {path}: {ex}", file=sys.stderr)
+        return default
 
 
 def _describe(ex):

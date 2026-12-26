@@ -13,6 +13,7 @@ class FakeWorker(QThread):
     update_status = Signal(str)
     progress = Signal(int)
     job_finished = Signal(str, str)
+    view = Signal(str, object)
     started_urls = []
     outcomes = {}
 
@@ -49,6 +50,25 @@ def queue(qapp):
     yield queue
     queue.shutdown(5000)
     wait_until(lambda: not queue.busy)
+
+
+def test_view_events_build_the_jobs_takes(queue):
+    job = make_job("a")
+    views = []
+    queue.view_changed.connect(views.append)
+    queue.add(job)
+    worker = FakeWorker.instances["a"]
+    worker.view.emit("source", {"title": "A", "path": "/work/a.flac", "peaks": [0.1],
+                                "duration": 2.0})
+    worker.view.emit("preview", {"stems": ["vocals"], "bin": 1, "peaks": [[0.5]]})
+    wait_until(lambda: len(views) == 2)
+    take = job.takes[0]
+    assert take.source_path == "/work/a.flac"
+    assert take.previews["vocals"][:3] == [None, 0.5, None]
+    worker.cancel()
+    wait_until(lambda: not queue.busy)
+    # Back to the original's wave, which can't be played anymore.
+    assert (take.source_path, take.previews, take.stems) == (None, {}, [])
 
 
 def make_job(url):
