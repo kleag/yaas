@@ -10,7 +10,7 @@ except ImportError as ex:  # e.g. no libEGL on a headless machine
 
 from conftest import wait_until
 from yaas.jobs import Job, Take
-from yaas.player import PlayerPanel
+from yaas.player import ORIGINAL_COLOR, PlayerPanel
 
 
 class FakeSink:
@@ -83,13 +83,16 @@ def test_original_is_replaced_by_the_stems(panel, tmp_path):
     panel.show_job(job)
     assert names(panel) == ["vocals", "drums"]
     wave = panel.rows[0].wave
-    assert wave.peaks[9:11] == [0.2, None] and wave.ghost == take.source_peaks
+    assert wave.peaks[9:11] == [0.2, None]
+    assert take.separated == 0.01
+    assert not panel.remaining.isHidden()
     assert panel.rows[0].mute.isHidden()
 
     take.set_stems(stems)
     panel.show_job(job)
     assert names(panel) == ["vocals", "drums"]
     assert not panel.rows[0].mute.isHidden()
+    assert panel.remaining.isHidden()
     panel.resize(400, 200)
     panel.grab()  # paints
 
@@ -141,3 +144,24 @@ def test_seeking_while_playing_keeps_the_audio_output(panel, sinks, tmp_path):
         panel._seek(fraction)
     assert panel.playback._mixer.position == 48000
     assert panel.playback.playing and len(sinks) == 1
+
+
+def test_original_remains_right_of_the_progress_point(panel, tmp_path):
+    job, _stems = make_job(tmp_path)
+    take = job.takes[0]
+    take.source_peaks = [0.9] * 1000
+    take.add_preview({"stems": ["drums", "vocals"], "bin": 0, "peaks": [[0.0] * 120] * 2})
+    panel.resize(1000, 300)
+    panel.show()
+    panel.show_job(job)
+    wait_until(lambda: panel.rows[0].wave.width() > 500)
+    wave, content = panel.rows[0].wave, panel.remaining.parentWidget()
+    image = content.grab().toImage()
+    left = wave.mapTo(content, wave.rect().topLeft()).x()
+    # Between the two rows' middles: only the original's wave is that high.
+    y = int(content.height() * 0.4)
+
+    def color_at(fraction):
+        return image.pixelColor(int(left + fraction * wave.width()), y).name()
+    assert color_at(0.10) != ORIGINAL_COLOR
+    assert color_at(0.14) == ORIGINAL_COLOR and color_at(0.9) == ORIGINAL_COLOR
