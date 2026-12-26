@@ -34,6 +34,7 @@ nav:
   - Usage: usage.md
   - Building & Releasing: building.md
   - Changelog: changelog.md
+  - Discussions: https://github.com/kleag/yaas/discussions
 
 markdown_extensions:
   - admonition
