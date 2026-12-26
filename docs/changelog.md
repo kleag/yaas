@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.1.0
 
 New features:
 
@@ -9,6 +9,17 @@ New features:
 - Player: shows the wave of the audio being split, gradually replaced by the
   stems' as they're separated (at the end only with OpenUnmix), and plays
   the stems in sync, with mute and solo.
+
+## 1.0.2
+
+Fixes:
+
+- Downloading from YouTube works again.
+- Model downloads work with recent audio-separator versions.
+
+## 1.0.1
+
+- Updated dependencies, among them pytubefix, which downloads from YouTube.
 
 ## 1.0.0
 
