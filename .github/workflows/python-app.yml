@@ -26,6 +26,12 @@ jobs:
     - name: Install dependencies
       # CPU-only torch, per [tool.uv.sources] in pyproject.toml.
       run: uv pip install --system . pytest flake8
+    - name: Install ffmpeg and the libraries Qt expects from the system
+      # Without them, the decoding and player tests are skipped.
+      run: |
+        sudo apt-get update
+        sudo apt-get install -y --no-install-recommends \
+          ffmpeg libegl1 libgl1 libxkbcommon0 libdbus-1-3 libfontconfig1 libpulse0
     - name: Lint with flake8
       run: |
         # stop the build if there are Python syntax errors or undefined names
