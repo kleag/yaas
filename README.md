@@ -98,6 +98,12 @@ These override the settings for a single run:
 Please respect the copyright of the videos' authors: if they don't allow
 sharing, keep the extracted stems for your personal use.
 
+## Questions and feedback
+
+Tell how you use Yaas, ask a question or suggest an idea in the
+[Discussions](https://github.com/kleag/yaas/discussions), in English or in French.
+To report a bug, open an [issue](https://github.com/kleag/yaas/issues).
+
 ## Development
 
 Yaas uses [uv](https://docs.astral.sh/uv/). From a clone of the repository:

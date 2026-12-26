@@ -24,6 +24,12 @@ It works by:
 - Want to build Yaas from source, package an installer, or cut a release?
   See [Building & Releasing](building.md).
 
+## Questions and feedback
+
+Tell how you use Yaas, ask a question or suggest an idea in the
+[Discussions](https://github.com/kleag/yaas/discussions), in English or in French.
+To report a bug, open an [issue](https://github.com/kleag/yaas/issues).
+
 ## How Yaas is developed
 
 Yaas was started manually, with its first versions written by hand. It is now
