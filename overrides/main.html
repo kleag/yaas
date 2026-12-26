@@ -1,0 +1,18 @@
+{% extends "base.html" %}
+
+{% block scripts %}
+  {{ super() }}
+  <script>
+    // Count every page, including with navigation.instant (document$ comes from Material).
+    window.goatcounter = { no_onload: true };
+    document$.subscribe(function () {
+      var tries = 0;
+      (function count() {
+        if (window.goatcounter.count) window.goatcounter.count();
+        else if (tries++ < 50) setTimeout(count, 100);  // script not loaded yet, or blocked
+      })();
+    });
+  </script>
+  <script data-goatcounter="https://kleag.goatcounter.com/count"
+          async src="https://gc.zgo.at/count.js"></script>
+{% endblock %}
