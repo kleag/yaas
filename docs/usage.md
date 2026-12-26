@@ -48,8 +48,9 @@ YouTube** to show it again.
 ### The player
 
 The player shows the wave of the audio being split. With BS-Roformer and
-HTDemucs, each stem's wave then replaces it from left to right as the model
-goes through the audio; what remains to be done stays gray. OpenUnmix gives
+HTDemucs, the stems' waves then replace it from left to right as the model
+goes through the audio: at 12%, they fill the left 12% of the view, and the
+rest of the original the other 88%. OpenUnmix gives
 all its stems at once, at the end.
 
 Click the play button to listen, and a wave to move there. The original can

@@ -2,7 +2,7 @@
 synchronized playback."""
 import os
 
-from PySide6.QtCore import QRectF, Qt, QTimer, Signal, Slot
+from PySide6.QtCore import QEvent, QPoint, QRectF, Qt, QTimer, Signal, Slot
 from PySide6.QtGui import QColor, QPainter, QPalette
 from PySide6.QtWidgets import (QComboBox, QHBoxLayout, QLabel, QScrollArea,
                                QSizePolicy, QStyle, QToolButton, QVBoxLayout,
@@ -134,24 +134,34 @@ class Playback(QWidget):
         self.moved.emit(max(0, self._mixer.position - buffered) / self._mixer.rate)
 
 
+def draw_wave(painter, peaks, color, columns, width, height):
+    """Draws the pixel columns (a range) of a wave `width` wide. Peaks which
+    are None, not known yet, are left blank."""
+    middle = height / 2
+    for x in columns:
+        first = x * len(peaks) // width
+        last = max(first + 1, (x + 1) * len(peaks) // width)
+        # The highest of the peaks sharing this column.
+        peak = max((p for p in peaks[first:last] if p is not None), default=None)
+        if peak is not None:
+            half = max(0.5, peak * (middle - 2))
+            painter.fillRect(QRectF(x, middle - half, 1, 2 * half), color)
+
+
 class WaveView(QWidget):
-    """One wave. `peaks` may hold None where they aren't known yet: the
-    `ghost` wave (the original's) shows through, in gray."""
+    """One wave."""
     seek = Signal(float)  # where the user clicked, 0-1
 
     def __init__(self, color):
         super().__init__()
         self.color = QColor(color)
         self.peaks = []
-        self.ghost = []
         self.cursor = 0.0
         self.dimmed = False
-        self.setMinimumHeight(34)
         self.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Expanding)
 
-    def set_peaks(self, peaks, ghost=()):
+    def set_peaks(self, peaks):
         self.peaks = peaks
-        self.ghost = ghost
         self.update()
 
     def set_cursor(self, fraction):
@@ -173,32 +183,62 @@ class WaveView(QWidget):
         if event.buttons() & Qt.LeftButton:
             self.seek.emit(min(1.0, max(0.0, event.position().x() / max(1, self.width()))))
 
-    @staticmethod
-    def _column(peaks, x, width):
-        """The highest peak drawn in pixel column x; None if unknown."""
-        first = x * len(peaks) // width
-        last = max(first + 1, (x + 1) * len(peaks) // width)
-        values = [p for p in peaks[first:last] if p is not None]
-        return max(values) if values else None
-
     def paintEvent(self, event):
         painter = QPainter(self)
         painter.fillRect(event.rect(), self.palette().color(QPalette.Base))
-        width, middle = self.width(), self.height() / 2
-        ghost_color = QColor(ORIGINAL_COLOR)
-        ghost_color.setAlpha(90)
+        width = self.width()
         color = QColor(self.color)
         if self.dimmed:
             color.setAlpha(70)
-        for x in range(max(0, event.rect().left()), min(width, event.rect().right() + 1)):
-            peak, column_color = self._column(self.peaks, x, width), color
-            if peak is None:
-                peak, column_color = self._column(self.ghost, x, width), ghost_color
-            if peak is not None:
-                half = max(0.5, peak * (middle - 2))
-                painter.fillRect(QRectF(x, middle - half, 1, 2 * half), column_color)
+        columns = range(max(0, event.rect().left()), min(width, event.rect().right() + 1))
+        draw_wave(painter, self.peaks, color, columns, width, self.height())
         painter.fillRect(QRectF(int(self.cursor * width), 0, 1, self.height()),
                          self.palette().color(QPalette.Text))
+
+
+class RemainingOriginal(QWidget):
+    """During the separation, what remains of the original's wave: drawn over
+    all the stems' rows, right of the point the model got to. Clicks go
+    through it, to the rows."""
+
+    def __init__(self, parent):
+        super().__init__(parent)
+        self.setAttribute(Qt.WA_TransparentForMouseEvents)
+        self.peaks = []
+        self.start = 0.0  # 0-1
+        self.wave = None  # any of the rows' WaveViews, to align with
+        parent.installEventFilter(self)
+        self.hide()
+
+    def eventFilter(self, watched, event):
+        if event.type() == QEvent.Resize:
+            self.resize(watched.size())
+        return False
+
+    def show_from(self, start, peaks, wave):
+        self.start, self.peaks, self.wave = start, peaks, wave
+        self.resize(self.parentWidget().size())
+        self.show()
+        self.raise_()
+        self.update()
+
+    def clear(self):
+        self.hide()
+        self.wave = None
+
+    def paintEvent(self, event):
+        if self.wave is None:
+            return
+        painter = QPainter(self)
+        painter.translate(self.wave.mapTo(self.parentWidget(), QPoint(0, 0)).x(), 0)
+        width, height = self.wave.width(), self.height()
+        first = int(self.start * width)
+        painter.fillRect(first, 0, width - first, height, self.palette().color(QPalette.Base))
+        draw_wave(painter, self.peaks, QColor(ORIGINAL_COLOR), range(first, width),
+                  width, height)
+        cursor = int(self.wave.cursor * width)
+        if cursor >= first:
+            painter.fillRect(cursor, 0, 1, height, self.palette().color(QPalette.Text))
 
 
 class TrackRow(QWidget):
@@ -211,14 +251,19 @@ class TrackRow(QWidget):
         layout = QHBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
         label = QLabel(name.capitalize())
-        label.setFixedWidth(64)
         layout.addWidget(label)
         self.mute = self._button("M", f"Mute {name}")
         self.solo = self._button("S", f"Only play {name} (and other soloed stems)")
         for button in (self.mute, self.solo):
             button.setVisible(mixable)
             layout.addWidget(button)
+        # Keep the waves in place when the buttons appear.
+        buttons = 2 * (self.mute.sizeHint().width() + layout.spacing())
+        label.setFixedWidth(64 + (0 if mixable else buttons))
         self.wave = WaveView(color)
+        # Lower while separating, for the original drawn over all the rows
+        # to fit without scrolling.
+        self.wave.setMinimumHeight(34 if mixable else 14)
         layout.addWidget(self.wave, 1)
 
     def _button(self, text, tooltip):
@@ -236,7 +281,8 @@ def _format_time(seconds):
 
 class PlayerPanel(QWidget):
     """Shows a job's take (see jobs.Take): the original's wave, which the
-    stems' gradually replace, from left to right, as they're computed."""
+    stems' gradually replace, from left to right, as they're computed: at
+    12%, the stems fill the left 12%, and the original the other 88%."""
     failed = Signal(str)
 
     def __init__(self, parent=None, sink_factory=open_sink):
@@ -269,6 +315,7 @@ class PlayerPanel(QWidget):
         self.rows_layout = QVBoxLayout(content)
         self.rows_layout.setContentsMargins(0, 0, 0, 0)
         self.rows_layout.setSpacing(2)
+        self.remaining = RemainingOriginal(content)
         scroll = QScrollArea()
         scroll.setWidgetResizable(True)
         scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
@@ -330,18 +377,18 @@ class PlayerPanel(QWidget):
         self._update_controls()
 
     def _tracks(self):
-        """(name, color, peaks, ghost peaks) of the rows to show."""
+        """(name, color, peaks) of the rows to show."""
         take = self.take
         if take is None:
             return []
         if take.stems:
-            return [(s["name"], STEM_COLORS.get(s["name"], ORIGINAL_COLOR), s["peaks"], ())
+            return [(s["name"], STEM_COLORS.get(s["name"], ORIGINAL_COLOR), s["peaks"])
                     for s in take.stems]
         if take.previews:
             return [(name, STEM_COLORS.get(name, ORIGINAL_COLOR),
-                     take.previews[name], take.source_peaks)
+                     take.previews[name])
                     for name in sorted(take.previews, key=stem_sort_key)]
-        return [("original", ORIGINAL_COLOR, take.source_peaks, ())]
+        return [("original", ORIGINAL_COLOR, take.source_peaks)]
 
     def _update_rows(self):
         tracks = self._tracks()
@@ -354,7 +401,7 @@ class PlayerPanel(QWidget):
                 row.hide()
                 row.deleteLater()
             self.rows = []
-            for name, color, _peaks, _ghost in tracks:
+            for name, color, _peaks in tracks:
                 row = TrackRow(name, color, mixable=final)
                 row.mix_changed.connect(self._mix_changed)
                 row.wave.seek.connect(self._seek)
@@ -363,8 +410,13 @@ class PlayerPanel(QWidget):
             if final and self.playback.playing:
                 # The original was playing: go on with the stems.
                 self._play()
-        for row, (_name, _color, peaks, ghost) in zip(self.rows, tracks):
-            row.wave.set_peaks(peaks, ghost)
+        for row, (_name, _color, peaks) in zip(self.rows, tracks):
+            row.wave.set_peaks(peaks)
+        if self.take is not None and self.take.previews:
+            self.remaining.show_from(self.take.separated, self.take.source_peaks,
+                                     self.rows[0].wave)
+        else:
+            self.remaining.clear()
         self._show_position()
 
     # Playback
@@ -424,6 +476,7 @@ class PlayerPanel(QWidget):
         fraction = min(1.0, self._position / self._duration) if self._duration else 0.0
         for row in self.rows:
             row.wave.set_cursor(fraction)
+        self.remaining.update()
         self.time.setText(f"{_format_time(self._position)} / {_format_time(self._duration)}"
                           if self._duration else "")
 

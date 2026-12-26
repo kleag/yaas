@@ -416,7 +416,7 @@ class MainWindow(QWidget):
         splitter.addWidget(bottom)
         splitter.setStretchFactor(0, 3)
         splitter.setStretchFactor(1, 1)
-        splitter.setSizes([420, 140, 200])
+        splitter.setSizes([380, 180, 200])
         self.layout.addWidget(splitter)
 
         self.setLayout(self.layout)

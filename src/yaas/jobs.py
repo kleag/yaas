@@ -44,6 +44,12 @@ class Take:
             bins = self.previews.setdefault(name, [None] * PREVIEW_BINS)
             bins[start:start + len(peaks)] = peaks
 
+    @property
+    def separated(self):
+        """How far the previews go, 0-1."""
+        return min((bins.index(None) if None in bins else len(bins)
+                    for bins in self.previews.values()), default=0) / PREVIEW_BINS
+
     def set_stems(self, stems):
         self.stems = sorted(stems, key=lambda stem: stem_sort_key(stem["name"]))
         self.source_path = None
