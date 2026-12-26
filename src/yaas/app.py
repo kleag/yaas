@@ -92,6 +92,7 @@ from .worker import CANCELLED, DONE, FAILED, clean_work_root
 
 DOCUMENTATION_URL = "https://kleag.github.io/yaas/"
 ISSUES_URL = "https://github.com/kleag/yaas/issues"
+DISCUSSIONS_URL = "https://github.com/kleag/yaas/discussions"
 HOMEPAGE_URL = "https://github.com/kleag/yaas"
 
 # Only what the file dialog shows by default: any file ffmpeg reads works.
@@ -315,6 +316,7 @@ class MainWindow(QWidget):
         self.main_menu.addAction("Open Output Folder", self.open_output_folder)
         self.main_menu.addSeparator()
         self.main_menu.addAction("Documentation", self.open_documentation)
+        self.main_menu.addAction("Give Feedback", self.open_discussions)
         self.main_menu.addAction("Report an Issue", self.open_issues)
         if gpu_env.is_supported_platform():
             self.main_menu.addAction("GPU Acceleration...", self.open_gpu_dialog)
@@ -500,6 +502,9 @@ class MainWindow(QWidget):
 
     def open_documentation(self):
         QDesktopServices.openUrl(QUrl(DOCUMENTATION_URL))
+
+    def open_discussions(self):
+        QDesktopServices.openUrl(QUrl(DISCUSSIONS_URL))
 
     def open_issues(self):
         QDesktopServices.openUrl(QUrl(ISSUES_URL))

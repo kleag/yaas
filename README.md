@@ -69,7 +69,7 @@ The ☰ menu gives access to:
 - **Open Output Folder**,
 - **GPU Acceleration...**: an optional CUDA environment on Windows/Linux, or
   the status of Metal acceleration on Apple Silicon Macs,
-- the documentation, the issue tracker, and the version information.
+- the documentation, the discussions, the issue tracker, and the version information.
 
 ### Separation models
 

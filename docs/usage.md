@@ -99,6 +99,8 @@ The ☰ button to the right of the URL bar opens a menu with:
   that DAWs working at 48 kHz can import them without converting them.
 - **Open Output Folder** — opens the output folder in your file manager.
 - **Documentation** — opens this site in your browser.
+- **Give Feedback** — opens the GitHub discussions, to ask a question,
+  suggest an idea or tell how you use Yaas.
 - **Report an Issue** — opens the GitHub issue tracker.
 - **GPU Acceleration...** — on Windows/Linux, install, reinstall, or
   remove an on-demand CUDA-accelerated environment; see
