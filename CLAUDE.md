@@ -6,7 +6,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 Yaas ("Yet Another Audio Splitter") is a desktop PySide6/Qt GUI app that:
 1. embeds a browser (QWebEngineView) so the user can navigate to a YouTube video/playlist,
-2. downloads its audio via `pytubefix` and decodes it straight to FLAC (no lossy MP3 step),
+2. downloads its audio via `pytubefix` and decodes it straight to FLAC (no lossy MP3 step), or decodes local files the user picks ("Split Local Files..."),
 3. splits the FLAC into stems (vocals, drums, bass, other, etc.) using either the OpenUnmix or audio-separator ML backend,
 4. writes the resulting WAV stems to an output directory (default `$HOME/yaas_tracks`).
 
@@ -72,7 +72,7 @@ Two packages under `src/`:
 - **`yaas/`** — the actual GUI application (the entry point declared in `pyproject.toml`'s `[project.scripts]`).
   - `app.py` — `MainWindow` (a `QWidget`): embeds the `QWebEngineView` browser, shows the job list and status log (a `QTextBrowser`, with clickable links to the written stems), and forwards Start/Stop to a `JobQueue`. `parse_args()` (`--out`, `--backend`, `--model`, `--sample-rate`, `--version`) runs in `main()` before the `QApplication` exists; `main()` also sets Qt platform env vars (forces `xcb` on Linux to avoid Wayland/Chromium bugs).
   - `jobs.py` — `Job` (URL + the output dir/backend/model it was queued with) and `JobQueue(QObject)`: runs queued jobs one at a time, in order, one `Worker` each; widget-free so it's testable.
-  - `worker.py` — `Worker(QThread)`: runs one job (a video, or each video of a playlist) through download→FLAC→separate off the UI thread, in a per-job temp folder under `<AppData>/work` (removed at the end; stale ones cleaned at startup). Signals: `update_status`, `progress` (-1 = indeterminate), `job_finished(state, message)` with state `DONE`/`FAILED`/`CANCELLED`; written stems end up in `worker.outputs`. Separation always runs in a child process: the GPU env's (`gpu_env.run_extraction`) when it's ready, else `local_extraction.run_extraction`.
+  - `worker.py` — `Worker(QThread)`: runs one job (a video, each video of a playlist, or a local file, whose absolute path takes the URL's place: `is_local_file()`; the user's file must never be modified or removed) through download→FLAC→separate off the UI thread, in a per-job temp folder under `<AppData>/work` (removed at the end; stale ones cleaned at startup). Signals: `update_status`, `progress` (-1 = indeterminate), `job_finished(state, message)` with state `DONE`/`FAILED`/`CANCELLED`; written stems end up in `worker.outputs`. Separation always runs in a child process: the GPU env's (`gpu_env.run_extraction`) when it's ready, else `local_extraction.run_extraction`.
   - `separate_worker.py` — the separation itself, free of Qt (status/progress are plain callbacks), also runnable as a script inside the GPU env:
     - `extract_with_openunmix` — runs `openunmix.predict.separate` on the stereo audio at its real sample rate, reads/writes audio with `soundfile` (not torchaudio, whose load/save need FFmpeg shared libraries via torchcodec, absent from the packaged apps).
     - `extract_with_audio_separator` — uses `audio_separator.separator.Separator`; `model_type` (`roformer`/`htdemucs6s`) maps to a checkpoint filename in `MODEL_MAP`. The import is guarded (`HAS_AUDIO_SEPARATOR`, `AUDIO_SEPARATOR_IMPORT_ERROR`). `_redirect_separator_progress` swaps audio_separator's tqdm bars (model download and separation) for `progress_cb`.
@@ -84,7 +84,7 @@ Two packages under `src/`:
   - `__main__.py` — lets the package run as `python -m yaas`.
 
 - **`yturl2mp3/`** — a small, mostly-standalone library (vendored/adapted from the `youtube-to-mp3` MPL-licensed project, per README) providing the download/convert primitives that `yaas.worker.Worker` reuses directly:
-  - `helpers.py` — `download_audio()` (via `pytubefix`), `convert_to_flac()` / `convert_mp4_to_mp3()` (via `pydub`), `is_valid_video_url()` / `is_valid_playlist_url()` (regex validation of YouTube URLs: watch, shorts, live, youtu.be, m./music. hosts, playlists).
+  - `helpers.py` — `download_audio()` (via `pytubefix`), `convert_to_flac()` / `convert_mp4_to_mp3()` (via `pydub`), `convert_local_to_flac()` (local files; calls ffmpeg directly, always stereo), `is_valid_video_url()` / `is_valid_playlist_url()` (regex validation of YouTube URLs: watch, shorts, live, youtu.be, m./music. hosts, playlists).
   - `config.py` — plain `Config` dataclass-like object (`out_dir`, `timeout`, `max_retries`).
   - `yturl2mp3.py` — a separate standalone CLI (`__main__.py` entry) that does download+convert only, no track separation, no GUI. Not the app's primary entry point; kept as its own tool.
 

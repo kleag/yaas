@@ -8,7 +8,7 @@ import re
 
 from PySide6.QtCore import QObject, Signal, Slot
 
-from .worker import CANCELLED, DONE, FAILED, Worker
+from .worker import CANCELLED, DONE, FAILED, Worker, is_local_file
 
 QUEUED = "queued"
 RUNNING = "running"
@@ -21,7 +21,7 @@ def page_title_to_job_title(title):
 
 
 class Job:
-    """One URL to split, with the output folder, model and stems sample rate
+    """One URL (or local file's absolute path) to split, with the output folder, model and stems sample rate
     it was queued with: changing the settings afterwards only affects jobs
     queued later."""
 
@@ -35,6 +35,10 @@ class Job:
         self.state = QUEUED
         self.message = ""
         self.outputs = []
+
+    @property
+    def is_local(self):
+        return is_local_file(self.url)
 
     @property
     def finished(self):

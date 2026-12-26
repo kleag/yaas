@@ -34,18 +34,26 @@ yaas
    without changing the saved setting), which **Open Output Folder** in the
    ☰ menu also opens.
 
+### Splitting local files
+
+Click **Split Local Files...** to choose one or more sound files on your
+computer. Any format ffmpeg reads works (WAV, FLAC, MP3, M4A, OGG, ...),
+including video files, whose first audio track is used. Mono and surround
+files are converted to stereo first. The original files are left untouched,
+and the stems are named after them, in the same output folder as for videos.
+
 ### Queueing jobs
 
 You don't have to wait for a job to finish to prepare the next one: while
 one runs, keep browsing, and click **Add to Queue** (the **Start** button's
-label while a job runs) on each video you want. Queued jobs run one at a
-time, in order, each with the output folder and model set when it was
-queued.
+label while a job runs) on each video you want, or **Split Local Files...**.
+Queued jobs run one at a time, in order, each with the output folder and
+model set when it was queued.
 
 The job list, left of the status log, shows each job's state. Right-click a
-job to remove it from the queue, open its output folder or show it in the
-browser again, or to clear the finished jobs. Double-clicking a finished job
-opens its output folder.
+job to remove it from the queue, open its output folder or (for videos)
+show it in the browser again, or to clear the finished jobs. Double-clicking
+a finished job opens its output folder.
 
 ### Stopping a job
 

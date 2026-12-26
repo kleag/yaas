@@ -189,3 +189,43 @@ def test_stems_resampled_to_the_jobs_rate(pipeline, monkeypatch, tmp_path):
     worker.run()
     assert results == [DONE]
     assert resampled == [(worker.outputs[0], 48000)]
+
+
+@pytest.fixture
+def local_pipeline(pipeline, monkeypatch):
+    def convert_local_to_flac(path, flac_path):
+        open(flac_path, "w").close()
+        return flac_path
+    monkeypatch.setattr(worker_module, "convert_local_to_flac", convert_local_to_flac)
+    return pipeline
+
+
+@pytest.mark.parametrize("name", ["my song.mp3", "my song.flac"])
+def test_local_file_left_untouched(local_pipeline, tmp_path, name):
+    source = tmp_path / "music" / name
+    source.parent.mkdir()
+    source.write_bytes(b"original")
+    worker, (state, message), _ = run_worker(str(source), tmp_path / "out")
+    assert (state, message) == (DONE, "")
+    assert worker.outputs == [str(tmp_path / "out" / "my song.flac_vocals.wav")]
+    assert source.read_bytes() == b"original"
+    assert os.listdir(source.parent) == [name]
+    assert work_dirs() == []
+
+
+def test_local_file_kept_when_extraction_fails(local_pipeline, tmp_path):
+    def fail(status_cb, progress_cb):
+        raise RuntimeError("out of memory")
+    local_pipeline["on_extract"] = fail
+    source = tmp_path / "song.flac"
+    source.write_bytes(b"original")
+    _, (state, message), _ = run_worker(str(source), tmp_path / "out")
+    assert (state, message) == (FAILED, "out of memory")
+    assert source.read_bytes() == b"original"
+    assert work_dirs() == []
+
+
+def test_local_file_missing(local_pipeline, tmp_path):
+    source = str(tmp_path / "gone.mp3")
+    _, (state, message), _ = run_worker(source, tmp_path / "out")
+    assert (state, message) == (FAILED, f"File not found: {source}")

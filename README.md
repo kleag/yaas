@@ -6,8 +6,9 @@
 # Yet Another Audio Splitter
 
 This is Yaas 1.0.2, a desktop application that splits the soundtrack of a
-YouTube video into separate stems (vocals, drums, bass, other, ...), for
-example to practice an instrument over the rest of the band.
+YouTube video, or a local sound file, into separate stems (vocals, drums,
+bass, other, ...), for example to practice an instrument over the rest of
+the band.
 
 Browse to a video in the built-in browser, click **Start**, and Yaas
 downloads its audio, separates it with a machine-learning model, and writes
@@ -52,6 +53,9 @@ installed from PyPI. Then:
 2. click **Start** and wait: separation can take a while, especially on CPU,
 3. click the stems listed in the status log, or find them in the output
    folder, `$HOME/yaas_tracks` by default.
+
+To split sound or video files you already have, click **Split Local Files...**
+and choose them. The original files are left untouched.
 
 While a job runs, keep browsing and click **Add to Queue** to split more
 videos afterwards. Click **Stop** to stop the running job.

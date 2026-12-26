@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+New features:
+
+- **Split Local Files...** splits sound or video files from your computer,
+  without going through YouTube.
+
 ## 1.0.0
 
 New features:

@@ -9,7 +9,7 @@ import traceback
 from PySide6.QtCore import QThread, Signal, QStandardPaths
 from pytubefix import YouTube, Playlist
 from yturl2mp3.config import Config
-from yturl2mp3.helpers import (convert_to_flac, download_audio,
+from yturl2mp3.helpers import (convert_local_to_flac, convert_to_flac, download_audio,
                                is_valid_playlist_url, is_valid_video_url)
 from . import gpu_env, local_extraction
 from .separate_worker import (HAS_AUDIO_SEPARATOR, audio_separator_unavailable_message,
@@ -49,14 +49,22 @@ def clean_work_root(max_age_s=24 * 3600):
             pass
 
 
+def is_local_file(source):
+    """Whether a job's source is a local file rather than a URL. Doesn't
+    check that it exists: it may have been moved since it was queued."""
+    return os.path.isabs(source)
+
+
 class Cancelled(Exception):
     """Raised inside the pipeline, from its progress callbacks, once the
     user clicked Stop."""
 
 
 class Worker(QThread):
-    """Runs one job (a video, or all the videos of a playlist) through the
-    download -> FLAC -> separation pipeline, off the UI thread.
+    """Runs one job (a video, all the videos of a playlist, or a local file,
+    given as its absolute path instead of a URL) through the
+    download -> FLAC -> separation pipeline, off the UI thread. Local files
+    skip the download, and are never modified.
 
     The separation runs in a child process (local_extraction, or the GPU
     environment's), which cancel() kills, whatever it is doing. Before
@@ -124,7 +132,9 @@ class Worker(QThread):
             if len(urls) > 1:
                 self._status(f"Video {i}/{len(urls)}: {url}")
             try:
-                self.outputs += self._process_video(url, work_dir)
+                process = (self._process_local_file if is_local_file(url)
+                           else self._process_video)
+                self.outputs += process(url, work_dir)
             except Cancelled:
                 raise
             except Exception as ex:
@@ -140,7 +150,7 @@ class Worker(QThread):
         return DONE, ""
 
     def _video_urls(self):
-        if is_valid_video_url(self.url):
+        if is_local_file(self.url) or is_valid_video_url(self.url):
             return [self.url]
         if is_valid_playlist_url(self.url):
             self._status("Listing the playlist's videos...")
@@ -169,6 +179,19 @@ class Worker(QThread):
             return self._extract_tracks(flac_path)
         finally:
             os.remove(flac_path)
+
+    def _process_local_file(self, path, work_dir):
+        if not os.path.isfile(path):
+            raise FileNotFoundError(f"File not found: {path}")
+        # In work_dir, not next to the user's file, which may be a FLAC
+        # itself. The stems are named after it.
+        name = os.path.splitext(os.path.basename(path))[0]
+        flac_path = os.path.join(work_dir, name + ".flac")
+        self._status(f"Converting {path} to FLAC...")
+        self.progress.emit(-1)
+        convert_local_to_flac(path, flac_path)
+        self._check_cancelled()
+        return self._extract_tracks(flac_path)
 
     def _download_progress(self, stream, chunk, bytes_remaining):
         if stream.filesize:
