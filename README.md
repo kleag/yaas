@@ -115,6 +115,11 @@ them to a GitHub Release. See
 [Building & Releasing](https://kleag.github.io/yaas/building/) for building
 them locally.
 
+## How Yaas is developed
+
+Yaas was started manually, with its first versions written by hand. It is now
+developed with the aid of AI.
+
 ## Author and license
 
 Gaël de Chalendar, aka Kleag

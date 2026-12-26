@@ -23,6 +23,11 @@ It works by:
 - Want to build Yaas from source, package an installer, or cut a release?
   See [Building & Releasing](building.md).
 
+## How Yaas is developed
+
+Yaas was started manually, with its first versions written by hand. It is now
+developed with the aid of AI.
+
 ## Copyright and licensing
 
 Respect the copyright of the video authors. If they don't authorize
