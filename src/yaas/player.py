@@ -91,6 +91,11 @@ class Playback(QWidget):
             self._release()
             self.changed.emit(False)
 
+    def seek(self, seconds):
+        if self.playing:
+            self._mixer.seek(seconds * self._mixer.rate)
+            self._pending = b""
+
     def set_audible(self, audible):
         if self.playing:
             self._mixer.audible = set(audible)
@@ -403,8 +408,7 @@ class PlayerPanel(QWidget):
             return
         self._position = fraction * self._duration
         self._show_position()
-        if self.playback.playing:
-            self._play()
+        self.playback.seek(self._position)
 
     @Slot(float)
     def _moved(self, seconds):

@@ -131,3 +131,13 @@ def test_playback_failure_is_reported(panel, tmp_path):
     assert not panel.play_button.isEnabled()
     panel._play()
     assert not panel.playback.playing and "Can't play" in messages[0]
+
+
+def test_seeking_while_playing_keeps_the_audio_output(panel, sinks, tmp_path):
+    job, _stems = make_job(tmp_path, frames=80000)
+    panel.show_job(job)
+    panel.toggle()
+    for fraction in (0.2, 0.4, 0.6):
+        panel._seek(fraction)
+    assert panel.playback._mixer.position == 48000
+    assert panel.playback.playing and len(sinks) == 1

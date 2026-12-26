@@ -172,36 +172,40 @@ def _preview(names, chunk, start, total, scale=1.0):
             "peaks": numpy.clip(peaks, 0, 1).round(3).tolist()}
 
 
+def _best_effort(function, *args, **kwargs):
+    """Previews are purely cosmetic and rely on audio_separator's internals:
+    whatever an update of it breaks there must not fail the separation."""
+    try:
+        return function(*args, **kwargs)
+    except Exception as ex:
+        print(f"Preview: {ex.__class__.__name__}: {ex}", file=sys.stderr)
+        return None
+
+
 @contextlib.contextmanager
 def _report_previews(instance, preview_cb):
     """Hands each chunk audio_separator's model separates to preview_cb, as
-    _preview() dicts, by wrapping the internal steps that receive them.
-    Purely cosmetic, hence best-effort: whatever an audio_separator update
-    breaks here must not fail the separation."""
+    _preview() dicts, by wrapping the internal steps that receive them. The
+    wrappers pass their arguments on untouched, and only look at them
+    through _best_effort()."""
     if preview_cb is None:
         yield
         return
 
     def report(*args):
-        try:
-            preview = _preview(*args)
-            if preview:
-                preview_cb(preview)
-        except Exception as ex:
-            print(f"Preview: {ex.__class__.__name__}: {ex}", file=sys.stderr)
+        preview = _preview(*args)
+        if preview:
+            preview_cb(preview)
 
-    restore = []
-    try:
-        if hasattr(instance, "demix_demucs"):
-            restore.append(_hook_demucs(instance, report))
-        elif hasattr(instance, "overlap_add"):
-            _hook_roformer(instance, report)
-    except Exception as ex:
-        print(f"Preview: {ex.__class__.__name__}: {ex}", file=sys.stderr)
+    undo = None
+    if hasattr(instance, "demix_demucs"):
+        undo = _best_effort(_hook_demucs, instance, report)
+    elif hasattr(instance, "overlap_add"):
+        _best_effort(_hook_roformer, instance, report)
     try:
         yield
     finally:
-        for undo in restore:
+        if undo is not None:
             undo()
 
 
@@ -209,10 +213,13 @@ def _hook_roformer(instance, report):
     names = list(instance.model_data_cfgdict.training.instruments)
     overlap_add = instance.overlap_add
 
-    def wrapper(result, x, weights, start, length):
+    def look(result, x, _weights, start, length):
         if x.dim() == 3 and x.shape[0] == len(names):
             report(names, x[..., :length], start, result.shape[-1])
-        return overlap_add(result, x, weights, start, length)
+
+    def wrapper(*args, **kwargs):
+        _best_effort(look, *args, **kwargs)
+        return overlap_add(*args, **kwargs)
 
     instance.overlap_add = wrapper
 
@@ -224,21 +231,27 @@ def _hook_demucs(instance, report):
     demix_demucs = instance.demix_demucs
     track = {}
 
-    def demix_wrapper(mix):
+    def look_at_track(mix):
         # demix_demucs normalizes its input by this, and its output back.
         track.update(total=mix.shape[-1], scale=float(mix.mean(0).std()))
-        return demix_demucs(mix)
 
-    def apply_wrapper(model, mix, *args, **kwargs):
-        out = apply_model(model, mix, *args, **kwargs)
+    def demix_wrapper(*args, **kwargs):
+        _best_effort(look_at_track, *args, **kwargs)
+        return demix_demucs(*args, **kwargs)
+
+    def look_at_chunk(out, model, mix, *_args, split=True, **_kwargs):
         # apply_model calls itself down to single segments, whose offset is
         # in the track, padded by max_shift when `shifts` is used.
-        if track and kwargs.get("split") is False and isinstance(mix, apply.TensorChunk):
+        if track and split is False and isinstance(mix, apply.TensorChunk):
             pad = int(0.5 * model.samplerate) if instance.shifts else 0
             start = mix.offset - pad
             skipped = max(0, -start)
             report(model.sources, out[0][..., skipped:], start + skipped,
                    track["total"], track["scale"])
+
+    def apply_wrapper(*args, **kwargs):
+        out = apply_model(*args, **kwargs)
+        _best_effort(look_at_chunk, out, *args, **kwargs)
         return out
 
     instance.demix_demucs = demix_wrapper

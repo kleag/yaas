@@ -67,3 +67,45 @@ def test_openunmix_real_model(tmp_path):
     assert len(outputs) == 4
     for path in outputs:
         assert soundfile.info(path).channels == 2
+
+
+class FakeRoformer:
+    """What _report_previews relies on in audio_separator's MDXCSeparator."""
+    def __init__(self):
+        training = type("Training", (), {"instruments": ["Vocals", "Drums"]})
+        self.model_data_cfgdict = type("Config", (), {"training": training})
+
+    def overlap_add(self, result, x, weights, start, length):
+        return "result"
+
+
+def test_previews_reported_from_roformer_chunks():
+    instance, previews = FakeRoformer(), []
+    with separate_worker._report_previews(instance, previews.append):
+        assert instance.overlap_add(torch.zeros(2, 2, 4000), torch.ones(2, 2, 1000),
+                                    None, 1000, 1000) == "result"
+    assert [(p["stems"], p["bin"], len(p["peaks"][0])) for p in previews] == [
+        (["vocals", "drums"], 250, 250)]
+
+
+def test_preview_failure_does_not_fail_the_separation():
+    def broken_cb(preview):
+        raise ValueError("boom")
+    instance = FakeRoformer()
+    with separate_worker._report_previews(instance, broken_cb):
+        assert instance.overlap_add(torch.zeros(2, 2, 4000), torch.ones(2, 2, 1000),
+                                    None, 0, 1000) == "result"
+
+
+def test_previews_survive_an_audio_separator_change():
+    class Changed(FakeRoformer):
+        def overlap_add(self, buffers, *, chunk):
+            return (buffers, chunk)
+
+    instance, previews = Changed(), []
+    with separate_worker._report_previews(instance, previews.append):
+        assert instance.overlap_add("buffers", chunk=3) == ("buffers", 3)
+    with separate_worker._report_previews(
+            type("Unknown", (), {"overlap_add": None})(), previews.append):
+        pass
+    assert previews == []

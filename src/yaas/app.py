@@ -436,8 +436,10 @@ class MainWindow(QWidget):
         for widget in (self.label, self.url_input, self.browser, self.start_button):
             widget.setVisible(visible)
         self.youtube_button.setVisible(not visible)
+        self.browser.page().setAudioMuted(not visible)
         if not visible:
-            # A hidden page would go on playing.
+            # A hidden page would go on playing. Muted too, in case a video
+            # was about to start.
             self.browser.page().runJavaScript(
                 "document.querySelectorAll('video, audio').forEach(m => m.pause())")
 
