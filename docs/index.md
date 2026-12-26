@@ -1,11 +1,12 @@
 # Yaas — Yet Another Audio Splitter
 
-Yaas is a desktop application that splits a YouTube video's soundtrack into
-separate stems (vocals, drums, bass, other, ...).
+Yaas is a desktop application that splits a YouTube video's soundtrack, or a
+local sound file, into separate stems (vocals, drums, bass, other, ...).
 
 It works by:
 
-1. embedding a browser so you can navigate to and pick a YouTube video,
+1. embedding a browser so you can navigate to and pick a YouTube video
+   (or letting you choose local files),
 2. downloading its audio and converting it to FLAC,
 3. splitting the FLAC into stems using a machine-learning source-separation
    model (either [OpenUnmix](https://github.com/sigsep/open-unmix-pytorch)

@@ -100,6 +100,11 @@ def _check_child_process():
     return local_extraction.check_child_process()
 
 
+def _check_qt_multimedia():
+    # yaas.player goes without playback when this fails.
+    import PySide6.QtMultimedia  # noqa: F401
+
+
 def run(report_path=None):
     # ffmpeg is bundled only in the macOS app; the Windows installer and the
     # AppImage still rely on a system-wide install, so there it's a warning.
@@ -116,6 +121,7 @@ def run(report_path=None):
          ffmpeg_required or bool(shutil.which("ffmpeg"))),
         ("HTTPS certificate verification", _check_https, True),
         ("soundfile FLAC/WAV round trip (OpenUnmix)", _check_soundfile_roundtrip, True),
+        ("QtMultimedia import (player)", _check_qt_multimedia, True),
         ("separation child process", _check_child_process, True),
     ]
     lines = [f"Yaas {__version__} self-test ({sys.platform}, "

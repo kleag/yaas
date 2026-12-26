@@ -86,12 +86,21 @@ from yturl2mp3.helpers import is_valid_playlist_url, is_valid_video_url
 from . import __version__
 from . import gpu_env
 from . import settings
+from .player import PlayerPanel
 from .jobs import Job, JobQueue, QUEUED, RUNNING, page_title_to_job_title
 from .worker import CANCELLED, DONE, FAILED, clean_work_root
 
 DOCUMENTATION_URL = "https://kleag.github.io/yaas/"
 ISSUES_URL = "https://github.com/kleag/yaas/issues"
 HOMEPAGE_URL = "https://github.com/kleag/yaas"
+
+# Only what the file dialog shows by default: any file ffmpeg reads works.
+MEDIA_FILE_FILTER = (
+    "Audio and video files (" + " ".join(
+        f"*.{ext}" for ext in (
+            "aac", "aif", "aiff", "flac", "m4a", "mp3", "oga", "ogg", "opus",
+            "wav", "wma", "avi", "mkv", "mov", "mp4", "webm"))
+    + ");;All files (*)")
 
 
 def icon_path():
@@ -217,7 +226,8 @@ def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(
         prog="yaas",
         description="Yaas (Yet Another Audio Splitter): splits the soundtrack "
-                    "of YouTube videos into separate stems.")
+                    "of YouTube videos, or local sound files, into separate "
+                    "stems.")
 
     parser.add_argument(
         '--version', action='version', version=f"%(prog)s {__version__}")
@@ -323,6 +333,12 @@ class MainWindow(QWidget):
         self.url_bar.addWidget(self.label)
         self.url_bar.addWidget(self.url_input)
         self.url_bar.addWidget(self.menu_button)
+        self.youtube_button = QPushButton("Back to YouTube")
+        self.youtube_button.clicked.connect(lambda: self.show_youtube())
+        self.youtube_button.hide()
+        self.url_bar.insertWidget(0, self.youtube_button)
+        self.url_bar.insertStretch(1)
+        self.url_bar.setStretchFactor(self.url_input, 1)
         self.layout.addLayout(self.url_bar)
 
         self.browser = QWebEngineView()
@@ -340,6 +356,14 @@ class MainWindow(QWidget):
             "While a job runs, this queues another one.")
         self.start_button.clicked.connect(self.start_process)
 
+        self.open_files_button = QPushButton("Split Local Files...")
+        self.open_files_button.setToolTip(
+            "Choose sound or video files on this computer to split. "
+            "While a job runs, this queues them.")
+        self.open_files_button.clicked.connect(self.open_local_files)
+        self.local_files_dir = QStandardPaths.writableLocation(
+            QStandardPaths.MusicLocation)
+
         self.stop_button = QPushButton("Stop")
         self.stop_button.setToolTip("Stop the running job. Queued jobs then go on.")
         self.stop_button.setStyleSheet(STOP_BUTTON_STYLE)
@@ -348,6 +372,7 @@ class MainWindow(QWidget):
 
         buttons = QHBoxLayout()
         buttons.addWidget(self.start_button, 1)
+        buttons.addWidget(self.open_files_button)
         buttons.addWidget(self.stop_button)
 
         self.progress_bar = QProgressBar()
@@ -361,6 +386,7 @@ class MainWindow(QWidget):
                                  "a finished job to open its output folder.")
         self.job_list.setContextMenuPolicy(Qt.CustomContextMenu)
         self.job_list.customContextMenuRequested.connect(self.show_job_menu)
+        self.job_list.currentItemChanged.connect(self.current_job_changed)
         self.job_list.itemDoubleClicked.connect(self.job_double_clicked)
         self.job_items = {}
 
@@ -383,10 +409,14 @@ class MainWindow(QWidget):
         bottom_layout.addWidget(log_panel)
 
         splitter = QSplitter(Qt.Vertical)
+        self.player = PlayerPanel()
+        self.player.failed.connect(self.update_status)
         splitter.addWidget(self.browser)
+        splitter.addWidget(self.player)
         splitter.addWidget(bottom)
-        splitter.setStretchFactor(0, 1)
-        splitter.setSizes([560, 200])
+        splitter.setStretchFactor(0, 3)
+        splitter.setStretchFactor(1, 1)
+        splitter.setSizes([420, 140, 200])
         self.layout.addWidget(splitter)
 
         self.setLayout(self.layout)
@@ -398,6 +428,20 @@ class MainWindow(QWidget):
         self.queue.status.connect(self.update_status)
         self.queue.progress.connect(self.update_progress)
         self.queue.busy_changed.connect(self.busy_changed)
+        self.queue.view_changed.connect(self.view_changed)
+
+    def show_youtube(self, visible=True):
+        """Shows the browser and what goes with it, or hides them to leave
+        room for the player, when splitting local files."""
+        for widget in (self.label, self.url_input, self.browser, self.start_button):
+            widget.setVisible(visible)
+        self.youtube_button.setVisible(not visible)
+        self.browser.page().setAudioMuted(not visible)
+        if not visible:
+            # A hidden page would go on playing. Muted too, in case a video
+            # was about to start.
+            self.browser.page().runJavaScript(
+                "document.querySelectorAll('video, audio').forEach(m => m.pause())")
 
     def setup_persistent_profile(self):
         # Create a custom profile with a persistent storage path
@@ -423,7 +467,8 @@ class MainWindow(QWidget):
             "About Yaas",
             f"<h3>Yaas (Yet Another Audio Splitter)</h3>"
             f"<p>Version {__version__}</p>"
-            f"<p>Splits YouTube video soundtracks into separate stems "
+            f"<p>Splits YouTube video soundtracks and local sound files "
+            f"into separate stems "
             f"(vocals, drums, bass, other, ...).</p>"
             f"<p>Gaël de Chalendar, aka Kleag<br>"
             f"(c) Gaël de Chalendar, 2024-2026</p>"
@@ -526,6 +571,7 @@ class MainWindow(QWidget):
         self.gpu_install_thread.failed.connect(self.gpu_install_failed)
         # Jobs would pick up the half-installed environment.
         self.start_button.setEnabled(False)
+        self.open_files_button.setEnabled(False)
         self.progress_bar.setRange(0, 0)  # indeterminate
         self.progress_bar.show()
         self.gpu_install_thread.start()
@@ -533,6 +579,7 @@ class MainWindow(QWidget):
     @Slot()
     def gpu_install_finished_ok(self):
         self.start_button.setEnabled(True)
+        self.open_files_button.setEnabled(True)
         self.progress_bar.hide()
         self.update_status("GPU acceleration environment installed.")
         QMessageBox.information(
@@ -543,6 +590,7 @@ class MainWindow(QWidget):
     @Slot(str)
     def gpu_install_failed(self, message):
         self.start_button.setEnabled(True)
+        self.open_files_button.setEnabled(True)
         self.progress_bar.hide()
         self.update_status(f"GPU acceleration install failed: {message}")
         QMessageBox.critical(
@@ -556,9 +604,23 @@ class MainWindow(QWidget):
                 "Navigate to a YouTube video or playlist first, then click "
                 f"{self.start_button.text()}.")
             return
-        job = Job(url, page_title_to_job_title(self.browser.title()),
-                  self.args.out, self.args.backend, self.args.model,
-                  self.args.sample_rate)
+        self.add_job(url, page_title_to_job_title(self.browser.title()))
+
+    def open_local_files(self):
+        paths, _filter = QFileDialog.getOpenFileNames(
+            self, "Select Files to Split", self.local_files_dir,
+            MEDIA_FILE_FILTER)
+        if not paths:
+            return
+        self.local_files_dir = os.path.dirname(paths[0])
+        self.show_youtube(False)
+        for path in paths:
+            self.add_job(os.path.abspath(path), os.path.basename(path))
+
+    def add_job(self, source, title):
+        """Queues a YouTube URL or a local file's absolute path."""
+        job = Job(source, title, self.args.out, self.args.backend,
+                  self.args.model, self.args.sample_rate)
         self.update_status(f"Queued {job.title}" if self.queue.busy
                            else f"Splitting the soundtrack of {job.title}")
         self.queue.add(job)
@@ -590,11 +652,25 @@ class MainWindow(QWidget):
     @Slot(object)
     def job_removed(self, job):
         item = self.job_items.pop(job)
+        if job is self.player.job:
+            self.player.show_job(None)
         self.job_list.takeItem(self.job_list.row(item))
+
+    @Slot(QListWidgetItem, QListWidgetItem)
+    def current_job_changed(self, item, _previous):
+        if item is not None:
+            self.player.show_job(item.data(Qt.UserRole))
+
+    @Slot(object)
+    def view_changed(self, job):
+        if job is self.player.job:
+            self.player.show_job(job)
 
     @Slot(object)
     def job_changed(self, job):
         self.render_job(job)
+        if job.state == RUNNING and not self.player.playback.playing:
+            self.job_list.setCurrentItem(self.job_items[job])
         if job.state == DONE:
             self.update_status(f"Done: {job.title}"
                                + (f" ({job.message})" if job.message else "")
@@ -646,14 +722,18 @@ class MainWindow(QWidget):
         if job is not None and job.finished:
             menu.addAction("Open Output Folder",
                            lambda: self.open_output_folder(job.out_dir))
-        if job is not None:
+        if job is not None and not job.is_local:
             menu.addAction("Open in Browser",
-                           lambda: self.browser.setUrl(QUrl(job.url)))
+                           lambda: self.open_in_browser(job.url))
         if any(j.finished for j in self.queue.jobs):
             menu.addSeparator()
             menu.addAction("Clear Finished Jobs", self.queue.clear_finished)
         if not menu.isEmpty():
             menu.exec(self.job_list.viewport().mapToGlobal(pos))
+
+    def open_in_browser(self, url):
+        self.show_youtube()
+        self.browser.setUrl(QUrl(url))
 
     def job_double_clicked(self, item):
         job = item.data(Qt.UserRole)
@@ -703,6 +783,7 @@ class MainWindow(QWidget):
         gpu_installing = (self.gpu_install_thread is not None
                           and self.gpu_install_thread.isRunning())
         if not (self.queue.busy or gpu_installing):
+            self.player.playback.stop()
             event.accept()
             return
         answer = QMessageBox.question(
@@ -722,6 +803,7 @@ class MainWindow(QWidget):
             # Leave right away instead; the job's intermediate files are
             # cleaned up on the next start.
             os._exit(0)
+        self.player.playback.stop()
         event.accept()
 
     def check_ffmpeg(self):

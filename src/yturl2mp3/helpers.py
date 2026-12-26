@@ -4,6 +4,7 @@
 from .config import Config
 import re
 import os
+import subprocess
 from pydub import AudioSegment
 from pytubefix import YouTube
 
@@ -81,6 +82,33 @@ def convert_to_flac(path: str, flac_path: str) -> str:
     :return: flac_path
     """
     AudioSegment.from_file(path).export(flac_path, format="flac")
+    return flac_path
+
+
+def convert_local_to_flac(path: str, flac_path: str) -> str:
+    """
+    Decodes any audio/video file ffmpeg can read to a stereo FLAC file.
+
+    Unlike YouTube's audio, local files can be mono or multichannel, which
+    the separation models don't expect: these are up/downmixed to stereo.
+
+    :param path: The path of the source file, left untouched
+    :param flac_path: The path of the FLAC file to write
+    :return: flac_path
+    """
+    result = subprocess.run(
+        ["ffmpeg", "-nostdin", "-v", "error", "-y", "-i", path,
+         "-map", "0:a:0", "-ac", "2", "-c:a", "flac", flac_path],
+        stdout=subprocess.DEVNULL, stderr=subprocess.PIPE,
+        # No console window popping up from the Windows app.
+        creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+    if result.returncode != 0:
+        errors = result.stderr.decode("utf-8", "replace").strip()
+        if "matches no streams" in errors:
+            raise RuntimeError(f"No audio track in {os.path.basename(path)}")
+        lines = errors.splitlines()
+        raise RuntimeError(f"Could not read audio from {os.path.basename(path)}"
+                           + (f": {lines[-1]}" if lines else ""))
     return flac_path
 
 

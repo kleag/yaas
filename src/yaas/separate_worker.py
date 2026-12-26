@@ -10,6 +10,7 @@ instead of Qt signals, so this module has no GUI dependency at all.
 import argparse
 import contextlib
 import importlib
+import json
 import logging
 import os
 import sys
@@ -49,10 +50,15 @@ def audio_separator_unavailable_message():
             "'pip install \"audio_separator[cpu]\"'; otherwise please report "
             "this error.")
 
+
 MODEL_MAP = {
     "roformer": "BS-Roformer-SW.ckpt",
     "htdemucs6s": "htdemucs_6s.yaml",
 }
+
+
+# How many slices an audio file's overview is divided into, to draw its wave.
+PREVIEW_BINS = 1000
 
 
 def _torch_device():
@@ -106,8 +112,9 @@ def extract_with_openunmix(flac_path, out_dir, status_cb, progress_cb):
 
 
 def extract_with_audio_separator(flac_path, out_dir, model_type, status_cb, progress_cb,
-                                 model_dir=None):
-    """Returns the paths of the written stems."""
+                                 model_dir=None, preview_cb=None):
+    """Returns the paths of the written stems. preview_cb, if given,
+    receives the stems' peaks as they're computed: see _preview()."""
     status_cb(f"Extracting tracks from flac {flac_path} with {model_type}...")
     if not HAS_AUDIO_SEPARATOR:
         raise RuntimeError(audio_separator_unavailable_message())
@@ -138,10 +145,121 @@ def extract_with_audio_separator(flac_path, out_dir, model_type, status_cb, prog
         status_cb(f"Loading model {model_filename} (downloaded on first use)...")
         separator.load_model(model_filename=model_filename)
         status_cb("Separating...")
-        output_files = separator.separate(flac_path)
+        with _report_previews(separator.model_instance, preview_cb):
+            output_files = separator.separate(flac_path)
 
     # Depending on the architecture, these are bare file names in out_dir.
     return [f if os.path.isabs(f) else os.path.join(out_dir, f) for f in output_files]
+
+
+def _preview(names, chunk, start, total, scale=1.0):
+    """Overview of a separated chunk, a (stems, channels, frames) tensor
+    starting at frame `start` of `total`: which of the whole file's
+    PREVIEW_BINS slices it covers, from "bin" on, and each stem's absolute
+    peaks (0-1) in them. None if it covers none. JSON-serializable, for the
+    GPU environment's stdout protocol."""
+    chunk = chunk.detach().abs().amax(dim=1).cpu().double().numpy() * scale
+    end = min(start + chunk.shape[-1], total)
+    edges = numpy.arange(PREVIEW_BINS + 1) * total // PREVIEW_BINS
+    first = int(numpy.searchsorted(edges, max(start, 0)))
+    # A slice ending past the chunk is left to the next one.
+    last = int(numpy.searchsorted(edges, end, side="right")) - 1
+    if last <= first or total < PREVIEW_BINS:
+        return None
+    peaks = numpy.maximum.reduceat(
+        chunk[:, :end - start], edges[first:last] - start, axis=1)
+    return {"stems": [name.lower() for name in names], "bin": first,
+            "peaks": numpy.clip(peaks, 0, 1).round(3).tolist()}
+
+
+def _best_effort(function, *args, **kwargs):
+    """Previews are purely cosmetic and rely on audio_separator's internals:
+    whatever an update of it breaks there must not fail the separation."""
+    try:
+        return function(*args, **kwargs)
+    except Exception as ex:
+        print(f"Preview: {ex.__class__.__name__}: {ex}", file=sys.stderr)
+        return None
+
+
+@contextlib.contextmanager
+def _report_previews(instance, preview_cb):
+    """Hands each chunk audio_separator's model separates to preview_cb, as
+    _preview() dicts, by wrapping the internal steps that receive them. The
+    wrappers pass their arguments on untouched, and only look at them
+    through _best_effort()."""
+    if preview_cb is None:
+        yield
+        return
+
+    def report(*args):
+        preview = _preview(*args)
+        if preview:
+            preview_cb(preview)
+
+    undo = None
+    if hasattr(instance, "demix_demucs"):
+        undo = _best_effort(_hook_demucs, instance, report)
+    elif hasattr(instance, "overlap_add"):
+        _best_effort(_hook_roformer, instance, report)
+    try:
+        yield
+    finally:
+        if undo is not None:
+            undo()
+
+
+def _hook_roformer(instance, report):
+    names = list(instance.model_data_cfgdict.training.instruments)
+    overlap_add = instance.overlap_add
+
+    def look(result, x, _weights, start, length):
+        if x.dim() == 3 and x.shape[0] == len(names):
+            report(names, x[..., :length], start, result.shape[-1])
+
+    def wrapper(*args, **kwargs):
+        _best_effort(look, *args, **kwargs)
+        return overlap_add(*args, **kwargs)
+
+    instance.overlap_add = wrapper
+
+
+def _hook_demucs(instance, report):
+    """Returns the function undoing the hook on demucs' apply module."""
+    apply = importlib.import_module("audio_separator.separator.uvr_lib_v5.demucs.apply")
+    apply_model = apply.apply_model
+    demix_demucs = instance.demix_demucs
+    track = {}
+
+    def look_at_track(mix):
+        # demix_demucs normalizes its input by this, and its output back.
+        track.update(total=mix.shape[-1], scale=float(mix.mean(0).std()))
+
+    def demix_wrapper(*args, **kwargs):
+        _best_effort(look_at_track, *args, **kwargs)
+        return demix_demucs(*args, **kwargs)
+
+    def look_at_chunk(out, model, mix, *_args, split=True, **_kwargs):
+        # apply_model calls itself down to single segments, whose offset is
+        # in the track, padded by max_shift when `shifts` is used.
+        if track and split is False and isinstance(mix, apply.TensorChunk):
+            pad = int(0.5 * model.samplerate) if instance.shifts else 0
+            start = mix.offset - pad
+            skipped = max(0, -start)
+            report(model.sources, out[0][..., skipped:], start + skipped,
+                   track["total"], track["scale"])
+
+    def apply_wrapper(*args, **kwargs):
+        out = apply_model(*args, **kwargs)
+        _best_effort(look_at_chunk, out, *args, **kwargs)
+        return out
+
+    instance.demix_demucs = demix_wrapper
+    apply.apply_model = apply_wrapper
+
+    def undo():
+        apply.apply_model = apply_model
+    return undo
 
 
 def resample_wav(path, rate):
@@ -250,18 +368,19 @@ def _redirect_separator_progress(progress_cb, status_cb):
         devnull.close()
 
 
-def extract(flac_path, out_dir, backend, model, status_cb, progress_cb, model_dir=None):
+def extract(flac_path, out_dir, backend, model, status_cb, progress_cb, model_dir=None,
+            preview_cb=None):
     """Returns the paths of the written stems."""
     if backend == "audio_separator":
         return extract_with_audio_separator(flac_path, out_dir, model, status_cb, progress_cb,
-                                            model_dir=model_dir)
+                                            model_dir=model_dir, preview_cb=preview_cb)
     return extract_with_openunmix(flac_path, out_dir, status_cb, progress_cb)
 
 
 def child_main(conn, flac_path, out_dir, backend, model, model_dir):
     """Entry point of the child process yaas.local_extraction runs the
     separation in. Reports through conn, the write end of a Pipe:
-    ("status", str), ("progress", int), then ("done", [stem paths]) or
+    ("status", str), ("progress", int), ("preview", dict), then ("done", [stem paths]) or
     ("error", str)."""
     def status_cb(message):
         conn.send(("status", message))
@@ -269,9 +388,13 @@ def child_main(conn, flac_path, out_dir, backend, model, model_dir):
     def progress_cb(value):
         conn.send(("progress", value))
 
+    def preview_cb(preview):
+        conn.send(("preview", preview))
+
     try:
         output_files = extract(flac_path, out_dir, backend, model,
-                               status_cb, progress_cb, model_dir=model_dir)
+                               status_cb, progress_cb, model_dir=model_dir,
+                               preview_cb=preview_cb)
     except BaseException as ex:
         conn.send(("error", str(ex) or ex.__class__.__name__))
     else:
@@ -307,9 +430,13 @@ def _cli_main():
     def progress_cb(value):
         print(f"YAAS_PROGRESS {value}", flush=True)
 
+    def preview_cb(preview):
+        print(f"YAAS_PREVIEW {json.dumps(preview)}", flush=True)
+
     try:
         output_files = extract(args.flac_path, args.out_dir, args.backend, args.model,
-                               status_cb, progress_cb, model_dir=args.model_dir)
+                               status_cb, progress_cb, model_dir=args.model_dir,
+                               preview_cb=preview_cb)
     except BaseException as ex:
         print(f"YAAS_ERROR {ex.__class__.__name__}: {ex}", flush=True)
         return 1

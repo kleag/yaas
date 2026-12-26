@@ -19,13 +19,13 @@ _EXIT_WAIT_S = 30
 
 
 def run_extraction(flac_path, out_dir, backend, model, status_cb, progress_cb,
-                   model_dir=None, on_start=None):
+                   model_dir=None, on_start=None, preview_cb=None):
     """Same interface as gpu_env.run_extraction: on_start, if given,
     receives the child process, which the caller can kill() to cancel.
     Returns the written stems' paths."""
     return _run_child(separate_worker.child_main,
                       (flac_path, out_dir, backend, model, model_dir),
-                      status_cb, progress_cb, on_start)
+                      status_cb, progress_cb, on_start, preview_cb)
 
 
 def check_child_process():
@@ -33,7 +33,7 @@ def check_child_process():
     return _run_child(separate_worker.child_ping, (), print, print, None)[0]
 
 
-def _run_child(target, args, status_cb, progress_cb, on_start):
+def _run_child(target, args, status_cb, progress_cb, on_start, preview_cb=None):
     ctx = multiprocessing.get_context("spawn")
     reader, writer = ctx.Pipe(duplex=False)
     # daemon: killed if the app exits normally while it runs.
@@ -54,6 +54,9 @@ def _run_child(target, args, status_cb, progress_cb, on_start):
                 status_cb(payload)
             elif kind == "progress":
                 progress_cb(payload)
+            elif kind == "preview":
+                if preview_cb is not None:
+                    preview_cb(payload)
             elif kind == "error":
                 raise RuntimeError(payload)
             elif kind == "done":

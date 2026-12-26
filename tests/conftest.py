@@ -17,10 +17,15 @@ sys.path.insert(0, os.path.join(os.path.dirname(__file__), os.pardir, "src"))
 
 from PySide6.QtCore import QCoreApplication  # noqa: E402
 
+try:  # a QApplication for the widgets' tests, where Qt's GUI can be loaded
+    from PySide6.QtWidgets import QApplication as Application  # noqa: E402
+except ImportError:
+    Application = QCoreApplication
+
 
 @pytest.fixture(scope="session")
 def qapp():
-    app = QCoreApplication.instance() or QCoreApplication([])
+    app = QCoreApplication.instance() or Application([])
     app.setApplicationName("yaas-tests")
     return app
 

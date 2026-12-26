@@ -24,14 +24,17 @@ def test_run_extraction_protocol(fake_worker_script):
         import sys
         print("YAAS_STATUS args " + " ".join(sys.argv[1:]))
         print("YAAS_PROGRESS 40")
+        print('YAAS_PREVIEW {"stems": ["vocals"], "bin": 3, "peaks": [[0.5]]}')
         print("some library log line")
         print("YAAS_OUTPUT /out/song_vocals.wav")
         print("YAAS_OUTPUT /out/song_drums.wav")
         print("YAAS_DONE")
     """)
-    statuses, progress = [], []
+    statuses, progress, previews = [], [], []
     outputs = gpu_env.run_extraction("env", "song.flac", "/out", "openunmix", None,
-                                     statuses.append, progress.append)
+                                     statuses.append, progress.append,
+                                     preview_cb=previews.append)
+    assert previews == [{"stems": ["vocals"], "bin": 3, "peaks": [[0.5]]}]
     assert outputs == ["/out/song_vocals.wav", "/out/song_drums.wav"]
     assert progress == [40]
     # No --model for OpenUnmix.
