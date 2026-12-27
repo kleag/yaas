@@ -1,6 +1,6 @@
 # Changelog
 
-## Next version
+## 1.1.1
 
 - **Give Feedback**, in the ☰ menu, opens the discussions about Yaas.
 
