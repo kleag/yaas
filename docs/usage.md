@@ -143,3 +143,20 @@ yaas --backend openunmix
 | `--backend {audio_separator,openunmix}` | Settings dialog's model | Track separation backend, for this run only. |
 | `--model {roformer,htdemucs6s}` | Settings dialog's model | Model used by the `audio_separator` backend, for this run only. |
 | `--sample-rate {44100,48000}` | Settings dialog's sample rate (48000) | Sample rate of the written stems, for this run only. |
+| `--split FILE --report-to SERVER` | | For other applications: see below. |
+
+## From another application
+
+Another application, such as [Kroup](https://github.com/kleag/kroup), can make
+Yaas split a sound or video file without opening its window:
+
+```bash
+yaas --split FILE --report-to SERVER
+```
+
+`SERVER` is the name of a Qt local server (`QLocalServer`) the application
+listens on. Yaas connects to it, and writes its progress and the paths of the
+stems there, as one JSON object per line: see
+[`remote.py`](https://github.com/kleag/yaas/blob/main/src/yaas/remote.py).
+To cancel, the application closes the connection. The settings and the options
+above apply.

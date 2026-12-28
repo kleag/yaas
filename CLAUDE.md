@@ -84,6 +84,7 @@ Two packages under `src/`:
     - `resample_wav` — resamples a stem in place, keeping its sample format.
   - `local_extraction.py` — runs `separate_worker.child_main` in a `multiprocessing` "spawn" child (never fork: the parent is multi-threaded Qt), reporting over a `Pipe`, so Stop can kill it mid-computation. In the frozen app the child is the app executable itself: `multiprocessing.freeze_support()` (in `pyinstmain.py` and `app.main()`) must run first, and entry modules must keep their `if __name__ == "__main__"` guards (spawn re-imports the main module). `yaas --self-test` checks the child can start.
   - `gpu_env.py` — the optional CUDA environment (Windows/Linux): installs torch from PyTorch's CUDA index (`cu126`, or `cu130` for Blackwell per `nvidia-smi`; PyPI's Windows torch is CPU-only), then the backends from PyPI; `run_extraction` speaks a `YAAS_STATUS`/`YAAS_PROGRESS`/`YAAS_PREVIEW`/`YAAS_OUTPUT`/`YAAS_ERROR`/`YAAS_DONE` stdout protocol with `separate_worker.py`.
+  - `remote.py` — `yaas --split FILE --report-to SERVER`: runs one `Worker` without a window for another application (Kroup), reporting JSON lines over a `QLocalSocket`; a disconnection cancels. Kroup relies on this protocol: only add to it.
   - `settings.py` — `yaas.conf` (QSettings INI): output dir, model, and stems sample rate (48 kHz by default; the models work at 44.1 kHz, so `Worker` resamples the written stems in-process with `separate_worker.resample_wav`, via soxr).
   - `__main__.py` — lets the package run as `python -m yaas`.
 
