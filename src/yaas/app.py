@@ -74,7 +74,7 @@ from PySide6.QtWidgets import (QApplication, QWidget, QVBoxLayout,
                                QFormLayout, QDialogButtonBox, QFileDialog,
                                QComboBox, QListWidget, QListWidgetItem,
                                QSplitter, QStyle)
-from PySide6.QtCore import (Qt, QSize, QStandardPaths, QThread, QUrl, Signal, Slot)
+from PySide6.QtCore import (QCoreApplication, Qt, QSize, QStandardPaths, QThread, QUrl, Signal, Slot)
 from PySide6.QtGui import (QDesktopServices, QIcon, QPixmap, QTextCharFormat,
                            QTextCursor)
 
@@ -264,7 +264,40 @@ def parse_args() -> argparse.Namespace:
              "dialog's sample rate for this run only; defaults to it if "
              "not given.")
 
-    return parser.parse_known_args()[0]
+    parser.add_argument(
+        '--split', metavar="FILE", type=str,
+        default=None,
+        help="Split this sound or video file without opening a window, "
+             "for another application: needs --report-to.")
+
+    parser.add_argument(
+        '--report-to', metavar="SERVER", type=str,
+        default=None,
+        help="The local server (QLocalServer) of the application which "
+             "asked for --split, to report to.")
+
+    args = parser.parse_known_args()[0]
+    if (args.split is None) != (args.report_to is None):
+        parser.error("--split and --report-to go together")
+    return args
+
+
+def complete_args(args):
+    """Take what the command line doesn't tell from the settings."""
+    if not args.out:
+        args.out = settings.get_output_dir()
+    if not args.sample_rate:
+        args.sample_rate = settings.get_sample_rate()
+    # --backend/--model override the Settings dialog's model for this
+    # run only, like --out does for the output folder.
+    if args.backend is None and args.model is None:
+        _label, args.backend, args.model = settings.MODELS[settings.get_model()]
+    else:
+        args.backend = args.backend or "audio_separator"
+        if args.backend == "openunmix":
+            args.model = None
+        else:
+            args.model = args.model or "roformer"
 
 
 class MainWindow(QWidget):
@@ -272,20 +305,7 @@ class MainWindow(QWidget):
         super().__init__()
         initial_url = "https://www.youtube.com"
         self.args = args
-        if not self.args.out:
-            self.args.out = settings.get_output_dir()
-        if not self.args.sample_rate:
-            self.args.sample_rate = settings.get_sample_rate()
-        # --backend/--model override the Settings dialog's model for this
-        # run only, like --out does for the output folder.
-        if self.args.backend is None and self.args.model is None:
-            self.apply_model_setting()
-        else:
-            self.args.backend = self.args.backend or "audio_separator"
-            if self.args.backend == "openunmix":
-                self.args.model = None
-            else:
-                self.args.model = self.args.model or "roformer"
+        complete_args(self.args)
 
         # No job runs yet: remove what a crashed run left behind.
         clean_work_root()
@@ -850,6 +870,13 @@ def main():
         sys.exit(self_test.run(report))
     # Before creating any window, so --help and --version just print.
     args = parse_args()
+    if args.split is not None:
+        from . import remote
+        app = QCoreApplication(sys.argv)
+        complete_args(args)
+        clean_work_root()
+        sys.exit(remote.run(app, args.split, args.report_to, args.out, args.backend,
+                            args.model, args.sample_rate))
     # 1. Platform-Specific Fixes
     if sys.platform.startswith("linux"):
         # Only force X11/xcb on Linux to bypassWayland Chromium bugs
