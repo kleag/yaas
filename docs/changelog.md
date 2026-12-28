@@ -1,6 +1,6 @@
 # Changelog
 
-## Next version
+## 1.2.0
 
 - Other applications, such as Kroup, can make Yaas split a file without opening
   its window, with `--split` and `--report-to`.
