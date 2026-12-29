@@ -349,6 +349,8 @@ class MainWindow(QWidget):
         self.label = QLabel("Enter YouTube URL:")
 
         self.url_input = QLineEdit(initial_url)
+        # Enter always loads; returnPressed comes before editingFinished.
+        self.url_input.returnPressed.connect(self.load_url)
         self.url_input.editingFinished.connect(self.url_changed)
 
         self.url_bar = QHBoxLayout()
@@ -794,6 +796,14 @@ class MainWindow(QWidget):
 
     @Slot()
     def url_changed(self):
+        # Also called when the field merely loses the focus, which it has at
+        # startup: don't load the page again unless the user edited the URL.
+        if self.url_input.isModified():
+            self.load_url()
+
+    @Slot()
+    def load_url(self):
+        self.url_input.setModified(False)
         self.browser.setUrl(self.url_input.text())
 
     @Slot(int)
