@@ -17,12 +17,24 @@ jobs:
       - name: Checkout code
         uses: actions/checkout@v4
 
-      - name: Setup FFMPEG
-        uses: FedericoCarboni/setup-ffmpeg@v3
-        id: setup-ffmpeg
-        with:
-          ffmpeg-version: release
-          github-token: ${{ github.server_url == 'https://github.com' && github.token || '' }}
+      - name: Install ffmpeg
+        # Only for the self-test below: the Windows app doesn't bundle ffmpeg.
+        # Pinned to an exact build and checked against its published SHA-256,
+        # from the GitHub releases of gyan.dev's builds (gyan.dev itself is
+        # sometimes unavailable).
+        env:
+          FFMPEG_BUILD: ffmpeg-9.1-essentials_build
+          FFMPEG_BASE_URL: https://github.com/GyanD/codexffmpeg/releases/download/9.1
+          FFMPEG_SHA256: b9bbbb3acece000cbeec994f856649354e52c773807841e78908374b24d658fd
+        run: |
+          $zip = "$env:RUNNER_TEMP\ffmpeg.zip"
+          Invoke-WebRequest "$env:FFMPEG_BASE_URL/$env:FFMPEG_BUILD.zip" -OutFile $zip -MaximumRetryCount 5 -RetryIntervalSec 10
+          if ((Get-FileHash $zip -Algorithm SHA256).Hash -ne $env:FFMPEG_SHA256) { throw "ffmpeg.zip: wrong SHA-256" }
+          Expand-Archive $zip -DestinationPath $env:RUNNER_TEMP
+          $bin = "$env:RUNNER_TEMP\$env:FFMPEG_BUILD\bin"
+          (& "$bin\ffmpeg.exe" -version)[0]
+          (& "$bin\ffprobe.exe" -version)[0]
+          $bin | Out-File -FilePath $env:GITHUB_PATH -Append -Encoding utf8
 
       - name: Set up Inno Setup
         run: choco install innosetup -y --no-progress
@@ -135,8 +147,18 @@ jobs:
         run: env -i HOME="$HOME" TMPDIR="$TMPDIR" PATH=/usr/bin:/bin:/usr/sbin:/sbin dist/yaas.app/Contents/MacOS/yaas --self-test selftest.txt
 
       - name: Build DMG
+        # hdiutil sometimes fails with "Resource busy" on GitHub's runners.
         run: |
-          hdiutil create -volname Yaas -srcfolder dist/yaas.app -ov -format UDZO yaas_installer.dmg
+          attempt=1
+          until hdiutil create -volname Yaas -srcfolder dist/yaas.app -ov -format UDZO yaas_installer.dmg; do
+            if [ "$attempt" -ge 5 ]; then
+              echo "::error::hdiutil failed $attempt times"
+              exit 1
+            fi
+            echo "hdiutil failed (attempt $attempt), retrying in 15 s"
+            attempt=$((attempt + 1))
+            sleep 15
+          done
 
       - name: Upload installer as artifact
         uses: actions/upload-artifact@v4
