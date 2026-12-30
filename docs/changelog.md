@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.2.1
+
+Fixes:
+
+- Installing with `uv` works again: it could fail while trying to build an old
+  version of numba, e.g. on a Raspberry Pi.
+- YouTube is no longer loaded a second time at the first click in the page.
+
 ## 1.2.0
 
 - Other applications, such as Kroup, can make Yaas split a file without opening
